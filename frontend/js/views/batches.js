@@ -67,12 +67,16 @@ const ViewBatches = {
     <div class="panel">
       <h3>鞣制场次</h3>
       <table class="data">
-        <thead><tr><th>场次</th><th>槽</th><th>配方</th><th>封存</th><th>头数</th><th>状态</th><th>正式</th><th></th></tr></thead>
+        <thead><tr><th>场次</th><th>槽</th><th>配方</th><th>封存</th><th>头数</th><th>状态</th><th>停鼓牌</th><th>正式</th><th></th></tr></thead>
         <tbody>
           <tr v-for="b in batches" :key="b.id">
             <td>{{ b.batch_code }}</td><td>{{ b.vat_code }}</td><td>{{ b.recipe_code }}</td>
             <td><span class="tag" :class="b.sealed?'ok':''">{{ b.sealed?'配方已封':'草案' }}</span></td>
             <td>{{ b.head_in }}</td><td>{{ b.status }}</td>
+            <td>
+              <span v-if="b.halt_card_code" class="tag bad">{{ b.halt_card_code }}·{{ b.halt_shift || '癸班' }}</span>
+              <span v-else style="color:#8a9468">—</span>
+            </td>
             <td><span class="tag" :class="b.formal_close?'ok':''">{{ b.formal_close?'是':'否' }}</span></td>
             <td>
               <button class="btn" v-if="canWrite && b.status==='鞣制中'" @click="closeBatch(b.id,'formal')">正式结批</button>

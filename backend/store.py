@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -23,7 +24,29 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(p), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
+
+
+@contextmanager
+def immediate_txn(conn: sqlite3.Connection):
+    """tannbark-10 甲路径写事务边界。
+
+    以 ``BEGIN IMMEDIATE`` 立即取写锁，使「停鼓态核验 → 正式下段行写入 →
+    重复/余量校验」处于同一事务；任一环节抛错即 ROLLBACK，正式区不增行。
+    若调用方已持有事务，则只复用、不替外层提交/回滚。
+    """
+    if conn.in_transaction:
+        yield conn
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except Exception:
+        conn.rollback()
+        raise
+    else:
+        conn.commit()
 
 
 SCHEMA = """
@@ -208,6 +231,41 @@ CREATE TABLE IF NOT EXISTS mutex_locks (
   UNIQUE(kind, ref_id)
 );
 
+-- tannbark-10 停鼓登记：停鼓牌是「停鼓转入闸」的唯一状态源。
+-- status='停鼓中' 即牌未撤；'已撤牌' 为撤牌留痕。
+CREATE TABLE IF NOT EXISTS halt_cards (
+  id INTEGER PRIMARY KEY,
+  card_code TEXT NOT NULL UNIQUE,
+  batch_id INTEGER NOT NULL REFERENCES tan_batches(id),
+  shift TEXT NOT NULL DEFAULT '癸班',
+  reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '停鼓中',
+  registered_by TEXT NOT NULL DEFAULT '',
+  registered_at TEXT NOT NULL,
+  withdrawn_at TEXT NOT NULL DEFAULT '',
+  withdrawn_by TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT ''
+);
+
+-- tannbark-10 下工段正式账（唯一正式写路径，甲路径）：
+-- 停鼓牌未撤时此表不得因转入尝试新增任何行（同事务回滚）。
+CREATE TABLE IF NOT EXISTS section_handoffs (
+  id INTEGER PRIMARY KEY,
+  handoff_code TEXT NOT NULL UNIQUE,
+  batch_id INTEGER NOT NULL REFERENCES tan_batches(id),
+  halt_card_id INTEGER REFERENCES halt_cards(id),
+  from_section TEXT NOT NULL DEFAULT '鞣制工段',
+  to_section TEXT NOT NULL DEFAULT '检选工段',
+  qty_heads INTEGER NOT NULL DEFAULT 0,
+  area_m2 REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT '正式入账',
+  gate_verdict TEXT NOT NULL DEFAULT '',
+  gate_tone TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY,
   actor TEXT NOT NULL,
@@ -288,6 +346,9 @@ def stats(conn: sqlite3.Connection) -> dict[str, Any]:
     sealed = conn.execute("SELECT COUNT(*) FROM liquor_recipes WHERE sealed=1").fetchone()[0]
     formal = conn.execute("SELECT COUNT(*) FROM tan_batches WHERE formal_close=1").fetchone()[0]
     pass_g = conn.execute("SELECT COUNT(*) FROM gauge_sessions WHERE pass_flag=1").fetchone()[0]
+    halt_active = conn.execute(
+        "SELECT COUNT(*) FROM halt_cards WHERE status='停鼓中'"
+    ).fetchone()[0]
     return {
         "hide_lots": cnt("hide_lots"),
         "pools": cnt("pool_entries"),
@@ -300,4 +361,7 @@ def stats(conn: sqlite3.Connection) -> dict[str, Any]:
         "passed_gauge": int(pass_g),
         "bins": cnt("leather_bins"),
         "cut_orders": cnt("cut_ship_orders"),
+        "halt_cards": cnt("halt_cards"),
+        "halt_active": int(halt_active),
+        "formal_handoffs": cnt("section_handoffs"),
     }

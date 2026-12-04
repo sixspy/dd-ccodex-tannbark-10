@@ -72,5 +72,16 @@ const BarkApi = (() => {
     stubsTemp: (vatCode) =>
       req("/api/stubs/bath-temp" + (vatCode ? `?vat_code=${encodeURIComponent(vatCode)}` : "")),
     handbook: () => req("/api/handbook"),
+    // tannbark-10 · 停鼓登记 / 工段交接（停鼓转入闸）
+    haltCards: (activeOnly) =>
+      req("/api/halt/cards" + (activeOnly ? "?active_only=true" : "")),
+    haltRegister: (body) => req("/api/halt/cards", { method: "POST", body: JSON.stringify(body) }),
+    haltWithdraw: (id, note = "") =>
+      req(`/api/halt/cards/${id}/withdraw`, { method: "POST", body: JSON.stringify({ note }) }),
+    handoffBoard: () => req("/api/handoffs/board"),
+    handoffs: (batchId) =>
+      req("/api/handoffs" + (batchId ? `?batch_id=${encodeURIComponent(batchId)}` : "")),
+    handoffCreate: (body) =>
+      req("/api/handoffs", { method: "POST", body: JSON.stringify(body) }),
   };
 })();

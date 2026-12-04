@@ -279,3 +279,11 @@ input, select, textarea {
   .step-rail nav button { width: auto; flex: 1 1 40%; }
   .glossary-list { column-count: 1; }
 }
+/* tannbark-10 · 停鼓转入闸口径横幅 */
+.rule-banner { border-left: 4px solid var(--accent); }
+.rule-banner-red {
+  border-left-color: var(--danger);
+  background: linear-gradient(90deg, rgba(184, 92, 74, 0.16), var(--bg-panel) 55%);
+}
+.rule-banner h3 { color: var(--danger); margin-top: 0; }
+.rule-banner-red strong { color: #e0a08f; }

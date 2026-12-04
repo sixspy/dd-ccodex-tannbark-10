@@ -16,6 +16,8 @@ from backend import (
     cut_ship_flow,
     domain_ref,
     gauge_flow,
+    halt_flow,
+    handoff_flow,
     hide_flow,
     identity,
     liquor_seal_flow,
@@ -65,6 +67,14 @@ def _user(authorization: str | None = None, x_token: str | None = None, write: b
 @app.exception_handler(policy.RuleError)
 async def _rule_err(_: Request, exc: policy.RuleError):
     return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+
+
+@app.exception_handler(mutex.LockContentionError)
+async def _gate_busy_err(_: Request, exc: mutex.LockContentionError):
+    return JSONResponse(
+        {"ok": False, "error": str(exc), "code": "HALT_GATE_BUSY"},
+        status_code=409,
+    )
 
 
 @app.exception_handler(PermissionError)
@@ -145,6 +155,28 @@ class CutOrderBody(BaseModel):
     ship_to: str = ""
 
 
+class HaltCardBody(BaseModel):
+    card_code: str
+    batch_id: int
+    shift: str = "癸班"
+    reason: str = ""
+    note: str = ""
+
+
+class HaltWithdrawBody(BaseModel):
+    note: str = ""
+
+
+class HandoffBody(BaseModel):
+    handoff_code: str
+    batch_id: int
+    to_section: str = "检选工段"
+    from_section: str = "鞣制工段"
+    qty_heads: int = 0
+    area_m2: float = 0.0
+    note: str = ""
+
+
 @app.get("/api/health")
 def health():
     s = store.stats(conn())
@@ -163,7 +195,14 @@ def meta():
         "invariants": [
             "未封存鞣液配方禁止开正式鞣制结批",
             "未合格厚度检禁止裁样发运扣面积",
+            "tannbark-10：停鼓牌未撤，中途停鼓半成品禁止转入下工段正式账（甲路径同事务回滚）",
         ],
+        "tb_f10": {
+            "ticket": "tannbark-10",
+            "write_path": "甲",
+            "core_rule": "停鼓牌未撤，下段账只许影子待转；甲路径核验写入同事务，失败正式区不增行",
+            "gate_kind": policy.HALT_TRANSFER_GATE_KIND,
+        },
         "stats": store.stats(conn()),
     }
 
@@ -487,6 +526,79 @@ def api_temp_stub(authorization: str | None = Header(None), x_token: str | None 
 def api_locks(authorization: str | None = Header(None), x_token: str | None = Header(None)):
     _user(authorization, x_token)
     return {"ok": True, "items": mutex.list_locks(conn())}
+
+
+# ===== tannbark-10 · 停鼓登记 / 工段交接（停鼓转入闸）=====
+
+
+@app.post("/api/halt/cards")
+def api_halt_register(
+    body: HaltCardBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    item = halt_flow.register_halt(conn(), user, **body.model_dump())
+    return {"ok": True, "item": item}
+
+
+@app.get("/api/halt/cards")
+def api_halt_cards(
+    active_only: bool = False,
+    batch_id: int | None = None,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    _user(authorization, x_token)
+    return {
+        "ok": True,
+        "items": halt_flow.list_cards(
+            conn(), active_only=active_only, batch_id=batch_id
+        ),
+    }
+
+
+@app.post("/api/halt/cards/{card_id}/withdraw")
+def api_halt_withdraw(
+    card_id: int,
+    body: HaltWithdrawBody | None = None,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    note = body.note if body is not None else ""
+    item = halt_flow.withdraw_halt(conn(), user, card_id=card_id, note=note)
+    return {"ok": True, "item": item}
+
+
+@app.get("/api/handoffs/board")
+def api_handoff_board(
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    _user(authorization, x_token)
+    return {"ok": True, **handoff_flow.handoff_board(conn())}
+
+
+@app.get("/api/handoffs")
+def api_handoffs(
+    batch_id: int | None = None,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    _user(authorization, x_token)
+    return {"ok": True, "items": handoff_flow.list_handoffs(conn(), batch_id)}
+
+
+@app.post("/api/handoffs")
+def api_handoff_create(
+    body: HandoffBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    item = handoff_flow.create_handoff(conn(), user, **body.model_dump())
+    return {"ok": True, "item": item}
 
 
 @app.get("/api/handbook")

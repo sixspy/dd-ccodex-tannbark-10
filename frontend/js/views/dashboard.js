@@ -37,6 +37,8 @@ const ViewDashboard = {
         <div class="stat-card"><div class="num">{{ stats.formal_batches || 0 }}</div><div class="lbl">正式结批</div></div>
         <div class="stat-card"><div class="num">{{ stats.passed_gauge || 0 }}</div><div class="lbl">合格检厚</div></div>
         <div class="stat-card"><div class="num">{{ stats.cut_orders || 0 }}</div><div class="lbl">发运单</div></div>
+        <div class="stat-card"><div class="num" :style="(stats.halt_active||0) ? 'color:#e0a08f' : ''">{{ stats.halt_active || 0 }}</div><div class="lbl">未撤停鼓牌</div></div>
+        <div class="stat-card"><div class="num">{{ stats.formal_handoffs || 0 }}</div><div class="lbl">下段正式交接</div></div>
       </div>
       <button class="btn" style="margin-top:12px" @click="reload">刷新</button>
     </div>

@@ -16,10 +16,13 @@ def list_batches(conn: sqlite3.Connection, vat_id: int | None = None) -> list[di
     if vat_id:
         rows = conn.execute(
             """
-            SELECT b.*, v.vat_code, r.recipe_code, r.sealed
+            SELECT b.*, v.vat_code, r.recipe_code, r.sealed,
+                   hc.card_code AS halt_card_code, hc.shift AS halt_shift,
+                   hc.status AS halt_card_status
             FROM tan_batches b
             JOIN tann_vats v ON v.id = b.vat_id
             JOIN liquor_recipes r ON r.id = b.recipe_id
+            LEFT JOIN halt_cards hc ON hc.batch_id = b.id AND hc.status = '停鼓中'
             WHERE b.vat_id=?
             ORDER BY b.id DESC
             """,
@@ -28,10 +31,13 @@ def list_batches(conn: sqlite3.Connection, vat_id: int | None = None) -> list[di
     else:
         rows = conn.execute(
             """
-            SELECT b.*, v.vat_code, r.recipe_code, r.sealed
+            SELECT b.*, v.vat_code, r.recipe_code, r.sealed,
+                   hc.card_code AS halt_card_code, hc.shift AS halt_shift,
+                   hc.status AS halt_card_status
             FROM tan_batches b
             JOIN tann_vats v ON v.id = b.vat_id
             JOIN liquor_recipes r ON r.id = b.recipe_id
+            LEFT JOIN halt_cards hc ON hc.batch_id = b.id AND hc.status = '停鼓中'
             ORDER BY b.id DESC
             """
         ).fetchall()
